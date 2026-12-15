@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台股三大法人 Dashboard</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--text:#1d2330;--muted:#6b7385;--line:#e3e6ec;--up:#d6322e;--down:#1a9a55;--c1:#3b6fd4;--c2:#d98a1c;--c3:#8a55c7}
+@media (prefers-color-scheme:dark){:root{--bg:#12151c;--card:#1b2029;--text:#e8ebf2;--muted:#9aa3b5;--line:#2c3340;--up:#ff6b64;--down:#3ecf86;--c1:#6b95ee;--c2:#f0a840;--c3:#b088e8}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif;line-height:1.5}
+.wrap{max-width:1000px;margin:0 auto;padding:18px 14px 40px}
+h1{font-size:20px;margin:0}.sub{color:var(--muted);font-size:13px;margin:2px 0 14px}
+.grid{display:grid;gap:12px}.kpis{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.two{grid-template-columns:repeat(auto-fit,minmax(290px,1fr));margin-top:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{font-size:15px;margin:0 0 10px}.lab{font-size:12px;color:var(--muted)}.val{font-size:22px;font-weight:700}
+.up{color:var(--up)}.down{color:var(--down)}
+.env{border-radius:8px;padding:8px 12px;font-size:13px;margin-bottom:12px;background:var(--card);border:1px solid var(--line)}
+.env.weak{background:rgba(240,168,64,.15);border-color:rgba(240,168,64,.45);color:var(--c2)}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:var(--muted);font-weight:500}
+.dv{display:grid;grid-template-columns:64px 1fr;align-items:center;gap:8px;margin:8px 0;font-size:13px}
+.track{position:relative;height:18px}.track:before{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:1px solid var(--line)}
+.bar{position:absolute;top:2px;height:14px;border-radius:3px}
+ol{margin:0;padding:0;list-style:none}li{display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+li:last-child{border:0}.rk{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;color:#fff;flex:none}
+.buy .rk{background:var(--up)}.sell .rk{background:var(--down)}.code{color:var(--muted);font-size:12px;margin-left:auto}.q{font-size:13px;min-width:80px;text-align:right}
+.ph{color:var(--muted);font-size:13px;padding:18px 8px;text-align:center;border:1px dashed var(--line);border-radius:8px}
+.note{color:var(--muted);font-size:12px;margin-top:18px}.leg{display:flex;gap:12px;font-size:12px;color:var(--muted);margin-top:6px;flex-wrap:wrap}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
+.fb{border:1px solid var(--line);background:transparent;color:var(--text);border-radius:999px;padding:4px 12px;font-size:12px;cursor:pointer;margin:0 6px 8px 0;font-family:inherit}.fb.on{background:var(--text);color:var(--card)}
+.sc{display:inline-block;min-width:34px;text-align:center;border-radius:6px;padding:1px 6px;color:#fff;font-weight:700}
+.s-hi{background:var(--up)}.s-mid{background:var(--c2)}.s-lo{background:var(--down)}
+td.tg,td.wn{white-space:normal;text-align:left;font-size:12px;min-width:170px}td.tg{color:var(--muted)}td.wn{color:var(--c2)}.na{color:var(--muted);font-style:italic;font-size:12px}
+</style>
+</head>
+<body><div class="wrap">
+<h1>台股三大法人 Dashboard</h1>
+<div class="sub" id="sub"></div>
+<div class="env" id="env"></div>
+<div class="grid kpis" id="kpis"></div>
+
+<div class="card" style="margin-top:12px"><h2>① 三大法人買賣金額（億元）</h2>
+<div id="diverge"></div><div class="scroll"><table id="amt"></table></div></div>
+
+<div class="card" style="margin-top:12px"><h2>近期三大法人買賣超趨勢（億元）</h2>
+<svg id="trend" viewBox="0 0 560 230" width="100%" role="img" aria-label="外資、投信、自營商近期買賣超"></svg>
+<div class="leg"><span><i style="background:var(--c1)"></i>外資</span><span><i style="background:var(--c2)"></i>投信</span><span><i style="background:var(--c3)"></i>自營商</span></div></div>
+
+<div class="grid two" id="tops"></div>
+<div class="grid two" id="total"></div>
+<div class="grid two" id="sectors"></div>
+
+<div class="card" style="margin-top:12px"><h2>⑤ 每日候選清單：法人買超 × 技術面 × 月營收</h2>
+<div id="candf"></div><div class="scroll"><table id="cand"></table></div>
+<div class="lab" style="margin-top:8px">技術分滿分 100：70 以上＝強、50 到 69＝中性偏多、50 以下＝偏弱。月營收欄位預計在第三階段加入。</div></div>
+
+<p class="note" id="note"></p>
+</div>
+<script>
+const D={"date": "2026-12-15", "weekday": "二", "generated": "2026-12-15 09:16", "amt": [["外資", 2520.49, 2610.26, -89.77, -276302], ["投信", 117.63, 331.62, -213.99, -56991], ["自營商", 84.22, 78.89, 5.33, -1097331], ["三大法人合計", 2722.34, 3020.77, -298.43, -1430623]], "history": [{"date": "12/04", "f": -412.18, "t": 74.05, "d": -49.21, "total": -387.34}, {"date": "12/07", "f": -107.07, "t": -67.25, "d": -32.46, "total": -206.77}, {"date": "12/08", "f": -249.46, "t": -50.83, "d": 18.16, "total": -282.13}, {"date": "12/09", "f": -357.31, "t": 21.49, "d": -17.56, "total": -353.37}, {"date": "12/10", "f": -82.98, "t": 18.43, "d": -4.59, "total": -69.14}, {"date": "12/11", "f": -501.88, "t": -97.16, "d": -108.5, "total": -707.54}, {"date": "12/14", "f": 249.07, "t": -20.83, "d": 1.55, "total": 229.79}, {"date": "12/15", "f": -89.77, "t": -213.99, "d": 5.33, "total": -298.43}], "tops": {"外資": {"buy": [["00407A", "主動凱基台灣", 14833], ["00981A", "主動統一台股增長", 14635], ["2618", "長榮航", 11264], ["1303", "南亞", 10350], ["00712", "復華富時不動產", 9525], ["6505", "台塑化", 9436], ["3189", "景碩", 8507], ["00632R", "元大台灣50反1", 8344], ["4958", "臻鼎-KY", 6712], ["3231", "緯創", 6533]], "sell": [["00406A", "主動中信台灣收益", -78333], ["00631L", "元大台灣50正2", -43255], ["0050", "元大台灣50", -40506], ["00919", "群益台灣精選高息", -21623], ["2887", "台新新光金", -21210], ["1802", "台玻", -19156], ["2883", "凱基金", -13348], ["2330", "台積電", -9502], ["2890", "永豐金", -9213], ["2610", "華航", -8950]]}, "投信": {"buy": [["2887", "台新新光金", 19929], ["2883", "凱基金", 12046], ["2890", "永豐金", 5490], ["2603", "長榮", 3764], ["2347", "聯強", 3672], ["4938", "和碩", 2873], ["0056", "元大高股息", 2635], ["00685L", "群益臺灣加權正2", 2560], ["1402", "遠東新", 2466], ["6285", "啟碁", 1964]], "sell": [["2618", "長榮航", -21542], ["2891", "中信金", -13419], ["6505", "台塑化", -10698], ["1301", "台塑", -8115], ["3231", "緯創", -7794], ["1303", "南亞", -7752], ["1101", "台泥", -7259], ["4958", "臻鼎-KY", -4693], ["2368", "金像電", -3625], ["4763", "材料*-KY", -3549]]}, "自營商": {"buy": [["00632R", "元大台灣50反1", 95676], ["00990A", "主動元大AI新經濟", 22977], ["00664R", "國泰臺灣加權反1", 22639], ["00676R", "富邦臺灣加權反1", 9828], ["00673R", "期元大S&P原油反1", 8487], ["2887", "台新新光金", 7443], ["00680L", "元大美債20正2", 6264], ["00953B", "群益優選非投等債", 5186], ["00669R", "國泰美國道瓊反1", 5005], ["00712", "復華富時不動產", 4729]], "sell": [["00406A", "主動中信台灣收益", -374378], ["00919", "群益台灣精選高息", -234888], ["00685L", "群益臺灣加權正2", -206901], ["00631L", "元大台灣50正2", -114240], ["009816", "凱基台灣TOP50", -87740], ["00878", "國泰永續高股息", -71368], ["0050", "元大台灣50", -61442], ["00918", "大華優利高填息30", -47497], ["0056", "元大高股息", -42986], ["00929", "復華台灣科技優息", -24765]]}}, "total_top": {"buy": [["00632R", "元大台灣50反1", 104020, 8344, 0, 95676], ["00990A", "主動元大AI新經濟", 29252, 6275, 0, 22977], ["00664R", "國泰臺灣加權反1", 22739, 100, 0, 22639], ["00407A", "主動凱基台灣", 18003, 14833, 0, 3170], ["00712", "復華富時不動產", 14254, 9525, 0, 4729], ["00676R", "富邦臺灣加權反1", 10099, 271, 0, 9828], ["00981A", "主動統一台股增長", 9644, 14635, 0, -4991], ["00673R", "期元大S&P原油反1", 8468, -19, 0, 8487], ["00680L", "元大美債20正2", 8153, 1889, 0, 6264], ["2412", "中華電", 8035, 6486, 1168, 380]], "sell": [["00406A", "主動中信台灣收益", -452711, -78333, 0, -374378], ["00919", "群益台灣精選高息", -256512, -21623, 0, -234888], ["00685L", "群益臺灣加權正2", -209365, -5024, 2560, -206901], ["00631L", "元大台灣50正2", -157496, -43255, 0, -114240], ["0050", "元大台灣50", -102057, -40506, -110, -61442], ["009816", "凱基台灣TOP50", -91178, -3438, 0, -87740], ["00878", "國泰永續高股息", -70761, 607, 0, -71368], ["00918", "大華優利高填息30", -46199, 1298, 0, -47497], ["0056", "元大高股息", -40198, 153, 2635, -42986], ["00929", "復華台灣科技優息", -25753, -988, 0, -24765]]}, "sectors": {"use_amount": false, "buy": [["通信網路業", 0.0, 11613], ["電子零組件業", 0.0, 4736], ["光電業", 0.0, 2227], ["化學工業", 0.0, 2097], ["食品工業", 0.0, 350]], "sell": [["其他/未分類", 0.0, -1297161], ["金融保險", 0.0, -28204], ["航運業", 0.0, -28127], ["玻璃陶瓷", 0.0, -19130], ["半導體業", 0.0, -16943], ["鋼鐵工業", 0.0, -9121], ["電腦及週邊設備業", 0.0, -8176], ["水泥工業", 0.0, -6308], ["塑膠工業", 0.0, -5678], ["紡織纖維", 0.0, -4711]]}, "cand": [["00632R", "元大台灣50反1", "合計／外資", 78, "強", "站上季線、季線上彎、均線多頭排列(5>20>60)、站上半年線、離月線乖離未過熱(≤15%)、MACD多方(DIF>訊號線)", "-"], ["00990A", "主動元大AI新經濟", "合計", 11, "偏弱", "離月線乖離未過熱(≤15%)、MACD多方(DIF>訊號線)", "跌破季線、季線未上彎"], ["00664R", "國泰臺灣加權反1", "合計", 78, "強", "站上季線、季線上彎、均線多頭排列(5>20>60)、站上半年線、離月線乖離未過熱(≤15%)、MACD多方(DIF>訊號線)", "-"], ["00407A", "主動凱基台灣", "合計／外資", 6, "偏弱", "離月線乖離未過熱(≤15%)", "跌破季線、季線未上彎、上市未滿半年，半年線未計"], ["00712", "復華富時不動產", "合計／外資", 23, "偏弱", "離月線乖離未過熱(≤15%)、MACD多方(DIF>訊號線)、收盤在布林中軌之上、RSI落在強勢區(50~75)、KD多方(K>D)", "跌破季線、季線未上彎"], ["00676R", "富邦臺灣加權反1", "合計", 78, "強", "站上季線、季線上彎、均線多頭排列(5>20>60)、站上半年線、離月線乖離未過熱(≤15%)、MACD多方(DIF>訊號線)", "-"], ["00981A", "主動統一台股增長", "合計／外資", 5, "偏弱", "離月線乖離未過熱(≤15%)", "跌破季線、季線未上彎"], ["00673R", "期元大S&P原油反1", "合計", 88, "強", "站上季線、季線上彎、均線多頭排列(5>20>60)、近20日月線上穿季線、近3日帶量突破60日新高、離月線乖離未過熱(≤15%)", "-"], ["00680L", "元大美債20正2", "合計", 72, "強", "站上季線、季線上彎、均線多頭排列(5>20>60)、站上半年線、離月線乖離未過熱(≤15%)、MACD多方(DIF>訊號線)", "-"], ["2412", "中華電", "合計", 78, "強", "站上季線、季線上彎、均線多頭排列(5>20>60)、站上半年線、離月線乖離未過熱(≤15%)、MACD多方(DIF>訊號線)", "-"], ["2887", "台新新光金", "投信", 5, "偏弱", "離月線乖離未過熱(≤15%)", "跌破季線、季線未上彎"], ["2883", "凱基金", "投信", 5, "偏弱", "離月線乖離未過熱(≤15%)", "跌破季線、季線未上彎"], ["2890", "永豐金", "投信", 11, "偏弱", "離月線乖離未過熱(≤15%)、MACD多方(DIF>訊號線)", "跌破季線、季線未上彎"], ["2603", "長榮", "投信", 43, "偏弱", "季線上彎、均線多頭排列(5>20>60)、站上半年線、離月線乖離未過熱(≤15%)、MACD在0軸之上", "跌破季線"], ["2347", "聯強", "投信", 14, "偏弱", "離月線乖離未過熱(≤15%)、MACD多方(DIF>訊號線)、KD多方(K>D)", "跌破季線、季線未上彎"], ["4938", "和碩", "投信", 5, "偏弱", "離月線乖離未過熱(≤15%)", "跌破季線、季線未上彎"], ["0056", "元大高股息", "投信", 5, "偏弱", "離月線乖離未過熱(≤15%)", "跌破季線、季線未上彎"], ["00685L", "群益臺灣加權正2", "投信", 5, "偏弱", "離月線乖離未過熱(≤15%)", "跌破季線、季線未上彎"], ["1402", "遠東新", "投信", 5, "偏弱", "離月線乖離未過熱(≤15%)", "跌破季線、季線未上彎"], ["6285", "啟碁", "投信", 28, "偏弱", "離月線乖離未過熱(≤15%)、MACD多方(DIF>訊號線)、MACD在0軸之上、收盤在布林中軌之上、RSI落在強勢區(50~75)、KD多方(K>D)", "跌破季線、季線未上彎"], ["2618", "長榮航", "外資", 25, "偏弱", "季線上彎、站上半年線、離月線乖離未過熱(≤15%)、KD多方(K>D)", "跌破季線"], ["1303", "南亞", "外資", 5, "偏弱", "離月線乖離未過熱(≤15%)", "跌破季線、季線未上彎"], ["6505", "台塑化", "外資", 5, "偏弱", "離月線乖離未過熱(≤15%)", "跌破季線、季線未上彎"], ["3189", "景碩", "外資", 5, "偏弱", "離月線乖離未過熱(≤15%)", "跌破季線、季線未上彎"], ["4958", "臻鼎-KY", "外資", 5, "偏弱", "離月線乖離未過熱(≤15%)", "跌破季線、季線未上彎"], ["3231", "緯創", "外資", 5, "偏弱", "離月線乖離未過熱(≤15%)", "跌破季線、季線未上彎"]], "env": "大盤環境：加權指數 36,102，跌破季線（43,711），季線下彎。⚠ 大盤在季線之下，個股多頭訊號的可靠度下降，宜保守。", "env_weak": true, "index": {"close": 36102.06, "chg": -926.1100000000006}, "tech_run": true};
+const $=i=>document.getElementById(i);
+const fmt=(n,d=2)=>(n>0?"+":n<0?"−":"")+Math.abs(n).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
+const fz=n=>fmt(n,0), cl=n=>n>=0?"up":"down";
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const empty='<div class="ph">今日無資料</div>';
+
+$("sub").textContent=D.date+"（週"+D.weekday+"）｜上市｜紅＝買超、綠＝賣超｜更新時間 "+D.generated;
+$("env").textContent=D.env||"大盤環境：無資料";
+if(D.env_weak)$("env").classList.add("weak");
+
+const k=[];
+if(D.index)k.push(["加權指數",D.index.close.toLocaleString("en-US",{minimumFractionDigits:2}),fmt(D.index.chg)+" 點",cl(D.index.chg)]);
+D.amt.forEach(r=>k.push([r[0]==="三大法人合計"?"三大法人合計（億）":r[0]+"（億）",fmt(r[3]),r[3]>=0?"買超":"賣超",cl(r[3])]));
+$("kpis").innerHTML=k.map(x=>`<div class="card"><div class="lab">${x[0]}</div><div class="val ${x[3]}">${x[1]}</div><div class="lab ${x[3]}">${x[2]}</div></div>`).join("");
+
+const mx=Math.max(1e-9,...D.amt.map(r=>Math.abs(r[3])));
+$("diverge").innerHTML=D.amt.map(r=>`<div class="dv"><span>${r[0].replace("三大法人","")}</span><div class="track"><div class="bar" style="background:var(--${r[3]>=0?"up":"down"});${r[3]>=0?"left:50%":"right:50%"};width:${Math.abs(r[3])/mx*50}%"></div></div></div>`).join("");
+$("amt").innerHTML="<tr><th>法人</th><th>買進(億)</th><th>賣出(億)</th><th>買賣超(億)</th><th>買賣超(張)</th></tr>"+D.amt.map(r=>`<tr><td>${r[0]}</td><td>${fmt(r[1]).replace("+","")}</td><td>${fmt(r[2]).replace("+","")}</td><td class="${cl(r[3])}">${fmt(r[3])}</td><td class="${cl(r[4])}">${fz(r[4])}</td></tr>`).join("");
+
+(function(){const s=$("trend"),H=D.history||[];if(!H.length){s.outerHTML=empty;return}
+const ser=[H.map(x=>x.f),H.map(x=>x.t),H.map(x=>x.d)],all=[].concat(...ser),
+lo=Math.min(0,...all)*1.12,hi=Math.max(0,...all)*1.12+1,top=20,bot=210,y=v=>top+(hi-v)/(hi-lo)*(bot-top),cs=["--c1","--c2","--c3"],gw=520/H.length,bw=Math.min(28,gw/3.6);
+let h=`<line x1="30" x2="550" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>`;
+H.forEach((d,i)=>{const gx=30+i*gw+(gw-bw*3.2)/2;ser.forEach((a,j)=>{const v=a[i],x=gx+j*bw*1.1,y0=y(0),y1=y(v),yy=Math.min(y0,y1),hh=Math.abs(y1-y0);
+h+=`<rect x="${x}" y="${yy}" width="${bw}" height="${Math.max(hh,1)}" rx="2" fill="var(${cs[j]})"/>`;
+if(H.length<=6)h+=`<text x="${x+bw/2}" y="${v>=0?yy-4:yy+hh+11}" font-size="10" text-anchor="middle" fill="var(--muted)">${Math.round(v)}</text>`});
+h+=`<text x="${30+i*gw+gw/2}" y="226" font-size="12" text-anchor="middle" fill="var(--muted)">${d.date}</text>`});s.innerHTML=h})();
+
+$("tops").innerHTML=["外資","投信","自營商"].flatMap(n=>["buy","sell"].map(s=>{const l=D.tops[n][s];
+return `<div class="card ${s}"><h2>② ${n}${s==="buy"?"買超":"賣超"}前 10</h2>`+(l.length?`<ol>${l.map((x,i)=>`<li><span class="rk">${i+1}</span>${esc(x[1])}<span class="code">${x[0]}</span><span class="q ${s==="buy"?"up":"down"}">${fz(x[2])} 張</span></li>`).join("")}</ol>`:empty)+`</div>`})).join("");
+
+$("total").innerHTML=["buy","sell"].map(s=>{const l=D.total_top[s];
+return `<div class="card ${s}"><h2>③ 三大法人合計${s==="buy"?"買超":"賣超"}前 10（張）</h2>`+(l.length?`<div class="scroll"><table><tr><th>名次</th><th>個股</th><th>合計</th><th>外資</th><th>投信</th><th>自營商</th></tr>${l.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x[1])} <span class="lab">${x[0]}</span></td><td class="${cl(x[2])}">${fz(x[2])}</td><td>${fz(x[3])}</td><td>${fz(x[4])}</td><td>${fz(x[5])}</td></tr>`).join("")}</table></div>`:empty)+`</div>`}).join("");
+
+$("sectors").innerHTML=["buy","sell"].map(s=>{const l=D.sectors[s],A=D.sectors.use_amount;
+return `<div class="card ${s}"><h2>④ 類股${s==="buy"?"被買入":"被賣出"}前 10${A?"（估算金額，億元）":"（張）"}</h2>`+(l.length?`<ol>${l.map((x,i)=>`<li><span class="rk">${i+1}</span>${esc(x[0])}<span class="code">${fz(x[2])} 張</span><span class="q ${s==="buy"?"up":"down"}">${A?fmt(x[1])+" 億":fz(x[2])+" 張"}</span></li>`).join("")}</ol>`:empty)+`</div>`}).join("");
+
+let flt="全部";
+function drawCand(){const fs=["全部","強","中性偏多","偏弱"];
+$("candf").innerHTML=fs.map(x=>`<button class="fb${x===flt?" on":""}" data-f="${x}">${x}</button>`).join("");
+document.querySelectorAll("#candf .fb").forEach(b=>b.onclick=()=>{flt=b.dataset.f;drawCand()});
+const rows=(D.cand||[]).filter(r=>flt==="全部"||r[4]===flt);
+$("cand").innerHTML="<tr><th>代號</th><th>名稱</th><th>法人來源</th><th>技術分</th><th>趨勢</th><th>成立的訊號</th><th>風險提醒</th><th>月營收年增／連續成長</th></tr>"+(rows.length?rows.map(r=>`<tr><td>${r[0]}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td><span class="sc ${r[3]>=70?"s-hi":r[3]>=50?"s-mid":"s-lo"}">${r[3]}</span></td><td>${r[4]}</td><td class="tg">${esc(r[5])}</td><td class="wn">${esc(r[6])}</td><td class="na">第三階段</td></tr>`).join(""):`<tr><td colspan="8" class="na">${D.tech_run?"沒有符合的股票":"本次未執行技術面檢查（使用了 --no-tech）"}</td></tr>`)}
+drawCand();
+$("note").textContent="資料來源：臺灣證券交易所（僅含上市股票，不含上櫃）。個股與類股買賣超為三大法人合計；類股金額為「買賣超股數 × 當日收盤價」的估算值，非官方數字。技術分為依規則計算的參考指標，不是買賣建議。";
+</script>
+</body></html>
