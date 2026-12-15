@@ -53,8 +53,9 @@ td.tg,td.wn{white-space:normal;text-align:left;font-size:12px;min-width:170px}td
 <div id="diverge"></div><div class="scroll"><table id="amt"></table></div></div>
 
 <div class="card" style="margin-top:12px"><h2>近期三大法人買賣超趨勢（億元）</h2>
-<svg id="trend" viewBox="0 0 560 230" width="100%" role="img" aria-label="外資、投信、自營商近期買賣超"></svg>
-<div class="leg"><span><i style="background:var(--c1)"></i>外資</span><span><i style="background:var(--c2)"></i>投信</span><span><i style="background:var(--c3)"></i>自營商</span></div></div>
+<div id="trendf"></div>
+<svg id="trend" viewBox="0 0 560 225" width="100%" role="img" aria-label="外資、投信、自營商近期買賣超折線圖"></svg>
+<div class="leg"><span><i style="background:var(--c1)"></i>外資</span><span><i style="background:var(--c2)"></i>投信</span><span><i style="background:var(--c3)"></i>自營商</span><span><i style="background:var(--text)"></i>三大法人合計（虛線）</span></div></div>
 
 <div class="grid two" id="tops"></div>
 <div class="grid two" id="total"></div>
@@ -87,14 +88,27 @@ const mx=Math.max(1e-9,...D.amt.map(r=>Math.abs(r[3])));
 $("diverge").innerHTML=D.amt.map(r=>`<div class="dv"><span>${r[0].replace("三大法人","")}</span><div class="track"><div class="bar" style="background:var(--${r[3]>=0?"up":"down"});${r[3]>=0?"left:50%":"right:50%"};width:${Math.abs(r[3])/mx*50}%"></div></div></div>`).join("");
 $("amt").innerHTML="<tr><th>法人</th><th>買進(億)</th><th>賣出(億)</th><th>買賣超(億)</th><th>買賣超(張)</th></tr>"+D.amt.map(r=>`<tr><td>${r[0]}</td><td>${fmt(r[1]).replace("+","")}</td><td>${fmt(r[2]).replace("+","")}</td><td class="${cl(r[3])}">${fmt(r[3])}</td><td class="${cl(r[4])}">${fz(r[4])}</td></tr>`).join("");
 
-(function(){const s=$("trend"),H=D.history||[];if(!H.length){s.outerHTML=empty;return}
-const ser=[H.map(x=>x.f),H.map(x=>x.t),H.map(x=>x.d)],all=[].concat(...ser),
-lo=Math.min(0,...all)*1.12,hi=Math.max(0,...all)*1.12+1,top=20,bot=210,y=v=>top+(hi-v)/(hi-lo)*(bot-top),cs=["--c1","--c2","--c3"],gw=520/H.length,bw=Math.min(28,gw/3.6);
-let h=`<line x1="30" x2="550" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>`;
-H.forEach((d,i)=>{const gx=30+i*gw+(gw-bw*3.2)/2;ser.forEach((a,j)=>{const v=a[i],x=gx+j*bw*1.1,y0=y(0),y1=y(v),yy=Math.min(y0,y1),hh=Math.abs(y1-y0);
-h+=`<rect x="${x}" y="${yy}" width="${bw}" height="${Math.max(hh,1)}" rx="2" fill="var(${cs[j]})"/>`;
-if(H.length<=6)h+=`<text x="${x+bw/2}" y="${v>=0?yy-4:yy+hh+11}" font-size="10" text-anchor="middle" fill="var(--muted)">${Math.round(v)}</text>`});
-h+=`<text x="${30+i*gw+gw/2}" y="226" font-size="12" text-anchor="middle" fill="var(--muted)">${d.date}</text>`});s.innerHTML=h})();
+let tmode="daily";
+function nice(r){const p=Math.pow(10,Math.floor(Math.log10(r))),f=r/p;return(f<=1?1:f<=2?2:f<=5?5:10)*p}
+function drawTrend(){const s=$("trend"),H=D.history||[];
+if(!H.length){s.outerHTML=empty;return}
+$("trendf").innerHTML=[["daily","每日買賣超"],["cum","累計買賣超"]].map(x=>`<button class="fb${x[0]===tmode?" on":""}" data-m="${x[0]}">${x[1]}</button>`).join("");
+document.querySelectorAll("#trendf .fb").forEach(b=>b.onclick=()=>{tmode=b.dataset.m;drawTrend()});
+const names=["外資","投信","自營商","三大法人合計"],keys=["f","t","d","total"],cs=["var(--c1)","var(--c2)","var(--c3)","var(--text)"];
+const ser=keys.map(k=>{let a=H.map(x=>x[k]);if(tmode==="cum"){let c=0;a=a.map(v=>c+=v)}return a});
+const all=[].concat(...ser),mn=Math.min(0,...all),mx=Math.max(0,...all),pad=(mx-mn)*0.08||1,lo=mn-pad,hi=mx+pad;
+const L=48,R=512,T=12,B=196,n=H.length,x=i=>n===1?(L+R)/2:L+i*(R-L)/(n-1),y=v=>T+(hi-v)/(hi-lo)*(B-T);
+const step=nice((hi-lo)/4);let h="";
+for(let t=Math.ceil(lo/step)*step;t<=hi+1e-9;t+=step){const zero=Math.abs(t)<step/1000;
+h+=`<line x1="${L}" x2="${R+4}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)" stroke-width="${zero?1.6:0.6}"${zero?"":' stroke-dasharray="3 3"'}/><text x="${L-6}" y="${y(t)+3.5}" font-size="10" text-anchor="end" fill="var(--muted)">${Math.round(t)}</text>`}
+const every=Math.ceil(n/8);
+H.forEach((d,i)=>{if(i%every===0||i===n-1)h+=`<text x="${x(i)}" y="216" font-size="11" text-anchor="middle" fill="var(--muted)">${d.date}</text>`});
+ser.forEach((a,j)=>{const dash=j===3?' stroke-dasharray="6 4"':"";
+if(n>1)h+=`<path d="${a.map((v,i)=>(i?"L":"M")+x(i).toFixed(1)+","+y(v).toFixed(1)).join(" ")}" fill="none" stroke="${cs[j]}" stroke-width="${j===3?1.8:2.2}"${dash} stroke-linejoin="round"/>`;
+a.forEach((v,i)=>{h+=`<circle cx="${x(i)}" cy="${y(v)}" r="${j===3?2.5:3.2}" fill="${cs[j]}"/><circle cx="${x(i)}" cy="${y(v)}" r="10" fill="transparent"><title>${H[i].date} ${names[j]}${tmode==="cum"?" 累計":""} ${fmt(v)} 億</title></circle>`});
+h+=`<text x="${x(n-1)+7}" y="${y(a[n-1])+3.5}" font-size="10" font-weight="700" fill="${cs[j]}">${fmt(a[n-1],1)}</text>`});
+s.innerHTML=h}
+drawTrend();
 
 $("tops").innerHTML=["外資","投信","自營商"].flatMap(n=>["buy","sell"].map(s=>{const l=D.tops[n][s];
 return `<div class="card ${s}"><h2>② ${n}${s==="buy"?"買超":"賣超"}前 10</h2>`+(l.length?`<ol>${l.map((x,i)=>`<li><span class="rk">${i+1}</span>${esc(x[1])}<span class="code">${x[0]}</span><span class="q ${s==="buy"?"up":"down"}">${fz(x[2])} 張</span></li>`).join("")}</ol>`:empty)+`</div>`})).join("");

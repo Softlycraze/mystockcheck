@@ -264,7 +264,7 @@ def _hist_entry(amounts):
             "d": round(amounts["自營商"][2] / 1e8, 2), "total": round(amounts["三大法人合計"][2] / 1e8, 2)}
 
 
-def refresh_history(date_str, amounts, want=8):
+def refresh_history(date_str, amounts, want=20):
     """存下每天的法人買賣超，供趨勢圖使用。第一次執行會往前補齊最近幾個交易日。"""
     hist = {}
     if HIST.exists():
@@ -275,7 +275,7 @@ def refresh_history(date_str, amounts, want=8):
     hist[date_str] = _hist_entry(amounts)
     day = dt.datetime.strptime(date_str, "%Y%m%d").date()
     probe = 0
-    while sum(1 for k in hist if k <= date_str) < want and probe < 25:
+    while sum(1 for k in hist if k <= date_str) < want and probe < 45:
         probe += 1
         day -= dt.timedelta(days=1)
         ds = day.strftime("%Y%m%d")
