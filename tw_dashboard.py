@@ -41,6 +41,12 @@ li:last-child{border:0}.rk{width:22px;height:22px;border-radius:50%;display:grid
 .sc{display:inline-block;min-width:34px;text-align:center;border-radius:6px;padding:1px 6px;color:#fff;font-weight:700}
 .s-hi{background:var(--up)}.s-mid{background:var(--c2)}.s-lo{background:var(--down)}
 td.tg,td.wn{white-space:normal;text-align:left;font-size:12px;min-width:170px}td.tg{color:var(--muted)}td.wn{color:var(--c2)}.na{color:var(--muted);font-style:italic;font-size:12px}
+details.sec{border-bottom:1px solid var(--line)}details.sec:last-child{border:0}
+details.sec>summary{display:flex;gap:10px;align-items:center;padding:7px 0;font-size:14px;cursor:pointer;list-style:none}
+details.sec>summary::-webkit-details-marker{display:none}
+details.sec>summary:after{content:"▾";color:var(--muted);font-size:11px;transition:transform .15s}
+details.sec[open]>summary:after{transform:rotate(180deg)}
+.nm{flex:1}.sub{margin:0 0 10px 6px}.sub h4{font-size:12px;margin:10px 0 4px}.sub table{font-size:12px}
 </style>
 </head>
 <body><div class="wrap">
@@ -60,6 +66,7 @@ td.tg,td.wn{white-space:normal;text-align:left;font-size:12px;min-width:170px}td
 <div class="grid two" id="tops"></div>
 <div class="grid two" id="total"></div>
 <div class="grid two" id="sectors"></div>
+<div class="lab" id="etfnote" style="margin-top:8px"></div>
 
 <div class="card" style="margin-top:12px"><h2>⑤ 每日候選清單：法人買超 × 技術面 × 月營收</h2>
 <div id="candf"></div><div class="scroll"><table id="cand"></table></div>
@@ -116,8 +123,13 @@ return `<div class="card ${s}"><h2>② ${n}${s==="buy"?"買超":"賣超"}前 10<
 $("total").innerHTML=["buy","sell"].map(s=>{const l=D.total_top[s];
 return `<div class="card ${s}"><h2>③ 三大法人合計${s==="buy"?"買超":"賣超"}前 10（張）</h2>`+(l.length?`<div class="scroll"><table><tr><th>名次</th><th>個股</th><th>合計</th><th>外資</th><th>投信</th><th>自營商</th></tr>${l.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x[1])} <span class="lab">${x[0]}</span></td><td class="${cl(x[2])}">${fz(x[2])}</td><td>${fz(x[3])}</td><td>${fz(x[4])}</td><td>${fz(x[5])}</td></tr>`).join("")}</table></div>`:empty)+`</div>`}).join("");
 
+function stTable(st,A){st=st||{buy:[],sell:[]};
+const part=(l,s)=>{const c=s==="buy"?"up":"down",ttl=s==="buy"?"買超前 5":"賣超前 5";
+return `<h4 class="${c}">${ttl}</h4>`+(l.length?`<div class="scroll"><table><tr><th>個股</th><th>合計(張)</th>${A?"<th>估算(億)</th>":""}<th>外資</th><th>投信</th><th>自營商</th></tr>${l.map(r=>`<tr><td>${esc(r[1])} <span class="lab">${r[0]}</span></td><td class="${cl(r[2])}">${fz(r[2])}</td>${A?`<td class="${cl(r[3])}">${fmt(r[3])}</td>`:""}<td>${fz(r[4])}</td><td>${fz(r[5])}</td><td>${fz(r[6])}</td></tr>`).join("")}</table></div>`:`<div class="lab">此類股今日沒有${s==="buy"?"買超":"賣超"}個股</div>`)};
+return `<div class="sub">${part(st.buy,"buy")}${part(st.sell,"sell")}</div>`}
 $("sectors").innerHTML=["buy","sell"].map(s=>{const l=D.sectors[s],A=D.sectors.use_amount;
-return `<div class="card ${s}"><h2>④ 類股${s==="buy"?"被買入":"被賣出"}前 10${A?"（估算金額，億元）":"（張）"}</h2>`+(l.length?`<ol>${l.map((x,i)=>`<li><span class="rk">${i+1}</span>${esc(x[0])}<span class="code">${fz(x[2])} 張</span><span class="q ${s==="buy"?"up":"down"}">${A?fmt(x[1])+" 億":fz(x[2])+" 張"}</span></li>`).join("")}</ol>`:empty)+`</div>`}).join("");
+return `<div class="card ${s}"><h2>④ 類股${s==="buy"?"被買入":"被賣出"}前 10${A?"（估算金額，億元）":"（張）"}</h2><div class="lab" style="margin:-4px 0 6px">點選類股，可展開該類股買超、賣超前 5 名個股</div>`+(l.length?l.map((x,i)=>`<details class="sec"><summary><span class="rk">${i+1}</span><span class="nm">${esc(x[0])}</span><span class="code">${fz(x[2])} 張</span><span class="q ${s==="buy"?"up":"down"}">${A?fmt(x[1])+" 億":fz(x[2])+" 張"}</span></summary>${stTable(x[3],A)}</details>`).join(""):empty)+`</div>`}).join("");
+const E=D.etf;$("etfnote").textContent=(E&&E.count)?`另有 ETF／受益憑證 ${E.count} 檔，三大法人合計${E.shares>=0?"買超":"賣超"} ${fz(E.shares)} 張${E.amount!==null?"（估算 "+fmt(E.amount)+" 億）":""}。ETF 的申購贖回不代表類股輪動，所以不納入上方類股排名。`:"";
 
 let flt="全部";
 function drawCand(){const fs=["全部","強","中性偏多","偏弱"];

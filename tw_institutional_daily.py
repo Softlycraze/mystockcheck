@@ -221,15 +221,31 @@ def top10(rows, key, buy=True):
     return picked[:10]
 
 
+ETF_NAME = "ETF／受益憑證"
+
+
+def sector_of(code, industry_map):
+    """股票代號 -> 類股。上市公司查產業別表；代號 00 開頭視為 ETF；其餘歸為未分類。"""
+    if code in industry_map:
+        return industry_map[code]
+    if code.startswith("00"):
+        return ETF_NAME
+    return "其他/未分類"
+
+
 def sector_ranking(rows, industry_map, prices, use_amount):
-    """依類股加總三大法人合計買賣超。"""
+    """依類股加總三大法人合計買賣超，並保留每個類股底下的個股。
+    ETF 的申購贖回與避險不代表類股輪動，不納入排名（另外統計）。"""
     sectors = {}
     for r in rows:
-        sec = industry_map.get(r["code"], "其他/未分類")
-        s = sectors.setdefault(sec, {"sector": sec, "shares": 0, "amount": 0.0})
+        sec = sector_of(r["code"], industry_map)
+        if sec == ETF_NAME:
+            continue
+        amt = r["合計"] * prices.get(r["code"], 0.0) if use_amount else 0.0
+        s = sectors.setdefault(sec, {"sector": sec, "shares": 0, "amount": 0.0, "stocks": []})
         s["shares"] += r["合計"]
-        if use_amount:
-            s["amount"] += r["合計"] * prices.get(r["code"], 0.0)
+        s["amount"] += amt
+        s["stocks"].append({**r, "amt": amt})
     sort_key = "amount" if use_amount else "shares"
     items = list(sectors.values())
     buys = sorted((s for s in items if s[sort_key] > 0), key=lambda s: s[sort_key], reverse=True)[:10]
@@ -443,6 +459,24 @@ h3{{margin-top:28px}} .note{{color:#666;font-size:13px}}
             return [[r["code"], r["name"], round(r["合計"] / 1000), round(r["外資"] / 1000),
                      round(r["投信"] / 1000), round(r["自營商"] / 1000)] for r in top10(stocks, "合計", buy_side)]
 
+        def sec_rows(items):
+            """每個類股附上買超、賣超各前 5 名個股。"""
+            key = "amt" if use_amount else "合計"
+
+            def pack(r):
+                return [r["code"], r["name"], round(r["合計"] / 1000), round(r["amt"] / 1e8, 2),
+                        round(r["外資"] / 1000), round(r["投信"] / 1000), round(r["自營商"] / 1000)]
+
+            out = []
+            for sct in items:
+                st = sct["stocks"]
+                b5 = sorted((r for r in st if r[key] > 0), key=lambda r: r[key], reverse=True)[:5]
+                s5 = sorted((r for r in st if r[key] < 0), key=lambda r: r[key])[:5]
+                out.append([sct["sector"], round(sct["amount"] / 1e8, 2), round(sct["shares"] / 1000),
+                            {"buy": [pack(r) for r in b5], "sell": [pack(r) for r in s5]}])
+            return out
+
+        etf_rows = [r for r in stocks if sector_of(r["code"], industry_map) == ETF_NAME]
         dash = {
             "date": pretty,
             "weekday": "一二三四五六日"[dt.datetime.strptime(date_str, "%Y%m%d").weekday()],
@@ -453,9 +487,10 @@ h3{{margin-top:28px}} .note{{color:#666;font-size:13px}}
             "history": hist_list,
             "tops": {k: tops_of(k) for k in ["外資", "投信", "自營商"]},
             "total_top": {"buy": total_of(True), "sell": total_of(False)},
-            "sectors": {"use_amount": use_amount,
-                        "buy": [[s["sector"], round(s["amount"] / 1e8, 2), round(s["shares"] / 1000)] for s in buys],
-                        "sell": [[s["sector"], round(s["amount"] / 1e8, 2), round(s["shares"] / 1000)] for s in sells]},
+            "sectors": {"use_amount": use_amount, "buy": sec_rows(buys), "sell": sec_rows(sells)},
+            "etf": {"count": len(etf_rows), "shares": round(sum(r["合計"] for r in etf_rows) / 1000),
+                    "amount": (round(sum(r["合計"] * prices.get(r["code"], 0.0) for r in etf_rows) / 1e8, 2)
+                               if use_amount else None)},
             "cand": dash_cand, "env": env.get("text", ""), "env_weak": bool(env.get("weak")),
             "index": ({"close": env["close"], "chg": env["chg"]} if env.get("close") else None),
             "tech_run": run_tech,
