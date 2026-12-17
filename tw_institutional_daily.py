@@ -23,6 +23,7 @@ import datetime as dt
 import html
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -103,20 +104,52 @@ def fetch_t86(date_str):
     return j["fields"], j["data"]
 
 
-def fetch_prices():
-    """最新交易日全部上市股票收盤價。回傳 (價格字典, 日期字串 YYYYMMDD)。"""
-    rows = get_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
-    prices = {}
-    roc_date = ""
-    for r in rows:
-        p = to_float(r.get("ClosingPrice", ""))
-        if p > 0:
-            prices[r["Code"]] = p
-        roc_date = r.get("Date", roc_date)
-    western = ""
-    if len(roc_date) == 7:
-        western = str(int(roc_date[:3]) + 1911) + roc_date[3:]
-    return prices, western
+def fetch_prices(target=None):
+    """取得上市股票收盤價。優先使用與 target（法人資料日期）同一天的版本。
+    回傳 (價格字典, 日期 YYYYMMDD)。找不到同日的，就回傳日期最新的一份。"""
+    candidates = []
+
+    # 來源 1：證交所官網「每日收盤行情」
+    try:
+        j = get_json("https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY_ALL", {"response": "json"})
+        if j.get("stat") == "OK" and j.get("data"):
+            f = j["fields"]
+            ci, pi = f.index("證券代號"), f.index("收盤價")
+            prices = {}
+            for r in j["data"]:
+                p = to_float(r[pi])
+                if p > 0:
+                    prices[str(r[ci]).strip()] = p
+            d = str(j.get("date", ""))
+            if not (len(d) == 8 and d.isdigit()):
+                mt = re.search(r"(\d+)年(\d+)月(\d+)日", str(j.get("title", "")))
+                d = f"{int(mt.group(1)) + 1911}{int(mt.group(2)):02d}{int(mt.group(3)):02d}" if mt else ""
+            if prices:
+                candidates.append((prices, d))
+    except Exception as e:  # noqa: BLE001
+        print(f"    （官網收盤行情取得失敗：{e}）")
+
+    # 來源 2：證交所 OpenAPI
+    try:
+        rows = get_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
+        prices, roc_date = {}, ""
+        for r in rows:
+            p = to_float(r.get("ClosingPrice", ""))
+            if p > 0:
+                prices[r["Code"]] = p
+            roc_date = r.get("Date", roc_date)
+        western = str(int(roc_date[:3]) + 1911) + roc_date[3:] if len(roc_date) == 7 else ""
+        if prices:
+            candidates.append((prices, western))
+    except Exception as e:  # noqa: BLE001
+        print(f"    （OpenAPI 收盤行情取得失敗：{e}）")
+
+    if not candidates:
+        raise RuntimeError("兩個來源都無法取得收盤價")
+    for prices, d in candidates:
+        if target and d == target:
+            return prices, d
+    return max(candidates, key=lambda c: c[1])
 
 
 def fetch_industry_map():
@@ -305,9 +338,15 @@ def build_checks(date_str, stocks, prices, use_amount, price_date, amounts, indu
     n = len(stocks)
     add("個股明細檔數", n >= 500, f"證交所三大法人日報共 {n:,} 檔（含 ETF）" + ("" if n >= 500 else "，數量偏少，資料可能不完整"))
 
-    add("收盤價日期對齊", bool(use_amount),
-        "收盤價與法人資料同一天，排名與類股金額依估算金額" if use_amount
-        else f"收盤價日期（{price_date or '無'}）與資料日期不同，排名與類股改用股數，金額不估算")
+    if use_amount and price_date == date_str:
+        add("收盤價日期對齊", True, "收盤價與法人資料同一天，排名與類股金額依估算金額")
+    elif use_amount:
+        add("收盤價日期對齊", False,
+            f"當日收盤價尚未公布，暫用 {price_date} 收盤價近似估算金額。排名順序大致可信，金額約有 1～3% 誤差；"
+            "晚一點重新執行，通常就能取得當日收盤價")
+    else:
+        add("收盤價日期對齊", False,
+            f"收盤價日期（{price_date or '無'}）與資料日期差距過大，排名與類股改用股數，金額不估算")
 
     if use_amount:
         parts, all_ok = [], True
@@ -397,12 +436,21 @@ def main():
     print(f"    使用交易日：{date_str}")
 
     print("2/4 下載收盤價與類股分類…")
-    prices, price_date = fetch_prices()
+    prices, price_date = fetch_prices(date_str)
     industry_map = fetch_industry_map()
-    use_amount = price_date == date_str
-    if not use_amount:
-        print(f"    注意：收盤價日期（{price_date}）與資料日期（{date_str}）不同，"
-              "類股排名改用「股數」，不估算金額。")
+    try:
+        price_gap = (dt.datetime.strptime(date_str, "%Y%m%d") - dt.datetime.strptime(price_date, "%Y%m%d")).days
+    except ValueError:
+        price_gap = None
+    # 同日收盤價最好；若當日收盤價尚未公布，允許用「較早（5 天內）」的收盤價近似
+    use_amount = price_gap is not None and 0 <= price_gap <= 5
+    price_note = ""
+    if use_amount and price_gap > 0:
+        price_note = f"當日收盤價尚未公布，估算金額暫用 {price_date[4:6]}/{price_date[6:]} 收盤價近似"
+        print(f"    注意：{price_note}（排名順序大致可信，金額有些許誤差）。")
+    elif not use_amount:
+        print(f"    注意：收盤價日期（{price_date or '無'}）與資料日期（{date_str}）差距過大或晚於資料日期，"
+              "排名與類股改用「股數」，不估算金額。")
 
     _RANK["prices"] = prices if use_amount else None
     print("3/4 整理資料…")
@@ -580,6 +628,7 @@ h3{{margin-top:28px}} .note{{color:#666;font-size:13px}}
             "cand": dash_cand, "env": env.get("text", ""), "env_weak": bool(env.get("weak")),
             "index": ({"close": env["close"], "chg": env["chg"]} if env.get("close") else None),
             "tech_run": run_tech,
+            "price_note": price_note,
             "checks": build_checks(date_str, stocks, prices, use_amount, price_date, amounts, industry_map,
                                    hist_list, tech_stat, env, run_tech),
             "sources": SOURCES,

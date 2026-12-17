@@ -85,7 +85,7 @@ const fz=n=>fmt(n,0), cl=n=>n>=0?"up":"down";
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const empty='<div class="ph">今日無資料</div>';
 
-$("sub").textContent=D.date+"（週"+D.weekday+"）｜上市｜紅＝買超、綠＝賣超｜更新時間 "+D.generated;
+$("sub").textContent=D.date+"（週"+D.weekday+"）｜上市｜紅＝買超、綠＝賣超｜更新時間 "+D.generated+(D.price_note?"｜"+D.price_note:"");
 $("env").textContent=D.env||"大盤環境：無資料";
 if(D.env_weak)$("env").classList.add("weak");
 
