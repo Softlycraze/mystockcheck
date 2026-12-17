@@ -212,12 +212,21 @@ def summarize_amounts(amount_rows):
     return result
 
 
+_RANK = {"prices": None}  # 有當日收盤價時，排名依「估算金額」；沒有時退回「股數」
+
+
+def rank_value(r, key):
+    p = _RANK["prices"]
+    return r[key] * p.get(r["code"], 0.0) if p else r[key]
+
+
 def top10(rows, key, buy=True):
-    """買超前10（只取正數）或賣超前10（只取負數）。"""
+    """買超前10（只取正數）或賣超前10（只取負數）。
+    排名依估算金額（買賣超股數 × 收盤價）；若無對應日期的收盤價則依股數。"""
     if buy:
-        picked = sorted((r for r in rows if r[key] > 0), key=lambda r: r[key], reverse=True)
+        picked = sorted((r for r in rows if rank_value(r, key) > 0), key=lambda r: rank_value(r, key), reverse=True)
     else:
-        picked = sorted((r for r in rows if r[key] < 0), key=lambda r: r[key])
+        picked = sorted((r for r in rows if rank_value(r, key) < 0), key=lambda r: rank_value(r, key))
     return picked[:10]
 
 
@@ -270,6 +279,75 @@ def table_html(title, headers, rows):
         h.append("<tr>" + "".join(f"<td>{html.escape(str(c))}</td>" for c in row) + "</tr>")
     h.append("</table>")
     return "\n".join(h)
+
+
+SOURCES = [
+    ["三大法人買賣金額統計表（BFI82U）", "證交所 twse.com.tw", "① 買賣金額、近期趨勢圖"],
+    ["三大法人買賣超日報（T86）", "證交所 twse.com.tw", "個股買賣超：② ③ ④ 的排名與個股明細"],
+    ["上市個股日收盤行情（STOCK_DAY_ALL）", "證交所 OpenAPI", "估算金額（買賣超股數 × 收盤價）、排名依據"],
+    ["上市公司基本資料（t187ap03_L）", "證交所 OpenAPI", "類股分類（每 30 天更新一次）"],
+    ["個股日成交資訊（STOCK_DAY）", "證交所 twse.com.tw", "⑤ 技術指標（均線、MACD、KD 等）"],
+    ["發行量加權股價指數歷史資料", "證交所 twse.com.tw", "大盤環境（加權指數與季線）"],
+    ["（尚未加入）月營收、財報", "—", "預計第三階段加入"],
+]
+
+
+def build_checks(date_str, stocks, prices, use_amount, price_date, amounts, industry_map,
+                 hist_list, tech_stat, env, run_tech):
+    """每次執行自動產生的資料完整性檢查，顯示在 Dashboard 最下方。"""
+    out = []
+
+    def add(name, ok, detail):
+        out.append({"name": name, "ok": ok, "detail": detail})
+
+    add("分析的交易日", None, f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:]}（程式自動找最近一個法人資料已公布的交易日）")
+
+    n = len(stocks)
+    add("個股明細檔數", n >= 500, f"證交所三大法人日報共 {n:,} 檔（含 ETF）" + ("" if n >= 500 else "，數量偏少，資料可能不完整"))
+
+    add("收盤價日期對齊", bool(use_amount),
+        "收盤價與法人資料同一天，排名與類股金額依估算金額" if use_amount
+        else f"收盤價日期（{price_date or '無'}）與資料日期不同，排名與類股改用股數，金額不估算")
+
+    if use_amount:
+        parts, all_ok = [], True
+        for key, label, ak in [("外資", "外資", "外資"), ("投信", "投信", "投信"),
+                               ("自營商", "自營商", "自營商"), ("合計", "三大法人合計", "三大法人合計")]:
+            est = sum(r[key] * prices.get(r["code"], 0.0) for r in stocks) / 1e8
+            off = amounts[ak][2] / 1e8
+            ok = abs(est - off) <= max(80.0, abs(off) * 0.5)
+            all_ok &= ok
+            parts.append(f"{label} 官方 {off:,.1f}／估算 {est:,.1f}")
+        add("金額對帳（官方統計 vs 個股加總估算）", all_ok,
+            "；".join(parts) + "（億元）。估算用收盤價、且不含權證，與官方有些差距屬正常，方向與規模應接近；"
+            "若標示注意，請對照證交所官網確認。")
+    else:
+        add("金額對帳（官方統計 vs 個股加總估算）", False, "缺少同日收盤價，無法對帳")
+
+    etf = sum(1 for r in stocks if r["code"].startswith("00") and r["code"] not in industry_map)
+    non_etf = [r for r in stocks if not (r["code"].startswith("00") and r["code"] not in industry_map)]
+    unc = sum(1 for r in non_etf if r["code"] not in industry_map)
+    ratio = unc / len(non_etf) if non_etf else 0
+    add("類股分類覆蓋率", ratio < 0.05,
+        f"{len(non_etf):,} 檔個股中 {unc} 檔查不到產業別（{ratio:.1%}），歸為「其他/未分類」；ETF {etf} 檔另外統計、不納入類股排名")
+
+    if hist_list:
+        add("趨勢圖歷史天數", len(hist_list) >= 20,
+            f"最近 {len(hist_list)} 個交易日（{hist_list[0]['date']} 至 {hist_list[-1]['date']}）" +
+            ("" if len(hist_list) >= 20 else "，不足 20 天，可能是剛開始累積或補抓失敗"))
+    else:
+        add("趨勢圖歷史天數", False, "沒有歷史紀錄")
+
+    if run_tech:
+        t, k = tech_stat["total"], tech_stat["ok"]
+        add("技術面計算", t > 0 and k >= t * 0.8,
+            f"{k}/{t} 檔候選股成功計算；其餘為歷史資料不足（如新上市）或下載失敗")
+        add("大盤環境", bool(env.get("ok")), env.get("text", ""))
+    else:
+        add("技術面計算", None, "本次未執行（使用了 --no-tech）")
+
+    add("涵蓋範圍", None, "僅上市股票，不含上櫃；月營收與財報尚未加入")
+    return out
 
 
 HIST = DATA_DIR / "history.json"
@@ -326,6 +404,7 @@ def main():
         print(f"    注意：收盤價日期（{price_date}）與資料日期（{date_str}）不同，"
               "類股排名改用「股數」，不估算金額。")
 
+    _RANK["prices"] = prices if use_amount else None
     print("3/4 整理資料…")
     amounts = summarize_amounts(amount_rows)
     stocks = build_stock_rows(fields, data)
@@ -387,6 +466,7 @@ def main():
             csv_rows.append([pretty, f"類股{label}前10", s["sector"], round(s["amount"]), s["shares"], ""])
 
     dash_cand = []
+    tech_stat = {"total": 0, "ok": 0}
     env = {"ok": False, "text": "大盤環境：未執行技術面檢查"}
     # 5) 技術面檢查：只分析「法人買超前10」的個股（合計、投信、外資，最多30檔）
     if run_tech:
@@ -402,6 +482,7 @@ def main():
                     else:
                         cand.append({"code": r["code"], "name": r["name"], "src": [key]})
             cand = cand[:30]
+            tech_stat["total"] = len(cand)
             print(f"    技術面檢查：{len(cand)} 檔候選股（第一次執行要下載歷史資料，可能需要 10～15 分鐘；之後只需下載當月）…")
             env = tw_signals.market_environment(date_str)
             print("    " + env["text"])
@@ -417,6 +498,7 @@ def main():
                                      "；".join(res["warns"])])
                 else:
                     rows5.append([c["code"], c["name"], "/".join(c["src"]), "-", res.get("note", "無資料"), "-", "-"])
+            tech_stat["ok"] = len(dash_cand)
             rows5.sort(key=lambda x: (x[3] if isinstance(x[3], int) else -1), reverse=True)
             sections.append(f"<h3>⑤ 法人買超候選股：技術面檢查（波段／中長期）</h3><p class='note'>{html.escape(env['text'])}</p>")
             sections.append(table_html("分數由高到低（滿分100）",
@@ -425,7 +507,7 @@ def main():
             print(f"    技術面檢查失敗，已略過（{e}）。可用 --no-tech 關閉此功能。")
 
     note = ("<p class='note'>資料來源：臺灣證券交易所（僅含上市股票，不含上櫃）。"
-            "個股/類股買賣超為三大法人合計；類股金額為「買賣超股數 × 當日收盤價」的估算值，"
+            "個股與類股買賣超為三大法人合計；排名與類股金額皆依「買賣超股數 × 當日收盤價」估算，"
             "非官方公布數字。</p>")
     page = f"""<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
 <title>三大法人日報 {pretty}</title>
@@ -451,13 +533,17 @@ h3{{margin-top:28px}} .note{{color:#666;font-size:13px}}
     try:
         import tw_dashboard
 
+        def yi_of(r, key):
+            return round(r[key] * prices.get(r["code"], 0.0) / 1e8, 2) if use_amount else None
+
         def tops_of(key):
-            return {"buy": [[r["code"], r["name"], round(r[key] / 1000)] for r in top10(stocks, key, True)],
-                    "sell": [[r["code"], r["name"], round(r[key] / 1000)] for r in top10(stocks, key, False)]}
+            return {"buy": [[r["code"], r["name"], round(r[key] / 1000), yi_of(r, key)] for r in top10(stocks, key, True)],
+                    "sell": [[r["code"], r["name"], round(r[key] / 1000), yi_of(r, key)] for r in top10(stocks, key, False)]}
 
         def total_of(buy_side):
             return [[r["code"], r["name"], round(r["合計"] / 1000), round(r["外資"] / 1000),
-                     round(r["投信"] / 1000), round(r["自營商"] / 1000)] for r in top10(stocks, "合計", buy_side)]
+                     round(r["投信"] / 1000), round(r["自營商"] / 1000), yi_of(r, "合計")]
+                    for r in top10(stocks, "合計", buy_side)]
 
         def sec_rows(items):
             """每個類股附上買超、賣超各前 5 名個股。"""
@@ -494,6 +580,9 @@ h3{{margin-top:28px}} .note{{color:#666;font-size:13px}}
             "cand": dash_cand, "env": env.get("text", ""), "env_weak": bool(env.get("weak")),
             "index": ({"close": env["close"], "chg": env["chg"]} if env.get("close") else None),
             "tech_run": run_tech,
+            "checks": build_checks(date_str, stocks, prices, use_amount, price_date, amounts, industry_map,
+                                   hist_list, tech_stat, env, run_tech),
+            "sources": SOURCES,
         }
         dash_path = OUT_DIR / "dashboard.html"
         tw_dashboard.write(dash, dash_path)
